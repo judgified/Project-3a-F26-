@@ -142,3 +142,11 @@ As before, it would go on `main`, authored as you with no co-author line. After 
 - Tag `p3b`.
 - Make the repo private (it's still public).
 - Submit on Sakai.
+
+**User:** *Pastes Assignment Instructions* and asked AI to evenly split this assignment into two sections (so that work can be split between group members).
+
+**Agent:** ”Section 1 : the new syntax (AST, parser, unparser, JSON) and the interpreter rules, with tests. This covers the four 1-point feature criteria and most of the testing points. Section 2 : REPL integration, replaying the spec's example sessions as tests, docs, and submission. Details are at the end.”
+
+**User:** Has agent check all original requirements against personal code.
+
+**Agent:** “Tests: all examples in the spec parse, round-trip through the unparser, and evaluate correctly. That includes the full nested-records example (course1 and course2 both total 60) and the linked-list example (sum 6, curr ends as Num(0)). There are 20 new malformed inputs that must be rejected, and failure tests for missing fields, fields of numbers, and undefined variables. Planted bugs: I introduced seven deliberate bugs one at a time in a scratch copy, such as field assignment changing a copy, being unable to add fields, and structures counting as false. Each made 1 to 6 tests fail. Node.js: I ran 20 programs in a real JavaScript engine. Every valid program left the same memory, including field order and repeated-field behavior. Every error JavaScript reports also fails in ours.”
