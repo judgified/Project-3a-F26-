@@ -1,5 +1,6 @@
 package edu.luc.cs.laufer.cs371.minijs
 
+import scala.collection.mutable
 import scala.util.Try
 import org.scalatest.funsuite.AnyFunSuite
 import TestFixtures.*
@@ -171,6 +172,161 @@ class TestEvaluator extends AnyFunSuite:
     val (result, mem) = run("x = 1; z; y = 2;")
     intercept[NoSuchFieldException](result.get)
     assert(mem == memory("x" -> 1))
+  }
+
+  // ---------- Structure creation ----------
+
+  private def ins(fields: (String, Value)*): Value = Ins(mutable.LinkedHashMap(fields*))
+
+  private def fieldNames(v: Value): List[String] = v match
+    case Ins(fields) => fields.keys.toList
+    case Num(_)      => fail(s"$v is not a structure")
+
+  test("structure creation evaluates each field into a new instance") {
+    val (result, mem) = run(structCreation._1)
+    assert(result.get == Void)
+    assert(mem == Map("x" -> ins("a" -> Num(7), "b" -> Num(11))))
+  }
+
+  test("nested and empty structures") {
+    assert(run(linkedList._1)._2 == Map("list" ->
+      ins("head" -> Num(1), "tail" -> ins("head" -> Num(2), "tail" -> ins("head" -> Num(3), "tail" -> Num(0))))))
+    assert(run(emptyStruct._1)._2 == Map("r" -> ins()))
+  }
+
+  test("a structure used as an expression evaluates to the instance") {
+    assert(run("{ a: 1 + 1 };")._1.get == ins("a" -> Num(2)))
+  }
+
+  test("structure fields keep their source order") {
+    val (_, mem) = run("x = { b: 1, a: 2, c: 3 };")
+    assert(fieldNames(mem("x")) == List("b", "a", "c"))
+  }
+
+  test("fields copy the current value of a number variable") {
+    val (result, mem) = run("y = 5; x = { a: y }; y = 6; x.a;")
+    assert(result.get == Num(5))
+    assert(mem("y") == Num(6))
+  }
+
+  // ---------- Field selection ----------
+
+  test("field selection reads a field") {
+    assert(run(structCreation._1 + " x.a;")._1.get == Num(7))
+  }
+
+  test("chained field selection follows nested structures") {
+    assert(run(linkedList._1 + " list.tail.tail.head;")._1.get == Num(3))
+  }
+
+  test("selected fields can be used in arithmetic") {
+    assert(run(structCreation._1 + " -x.a * 2 + x.b;")._1.get == Num(-3))
+  }
+
+  // ---------- Assignment to an existing field ----------
+
+  test("assigning to an existing field changes only that field") {
+    val (result, mem) = run(structCreation._1 + " x.a = 9;")
+    assert(result.get == Void)
+    assert(mem == Map("x" -> ins("a" -> Num(9), "b" -> Num(11))))
+  }
+
+  test("assigning through a chain of fields changes the nested structure") {
+    val (_, mem) = run(linkedList._1 + " list.tail.tail.head = 4;")
+    assert(mem == Map("list" ->
+      ins("head" -> Num(1), "tail" -> ins("head" -> Num(2), "tail" -> ins("head" -> Num(4), "tail" -> Num(0))))))
+  }
+
+  test("a field can be replaced by a structure and a structure by a number") {
+    val (_, mem) = run("x = { a: 1 }; x.a = { b: 2 }; y = x; y = 0;")
+    assert(mem == Map("x" -> ins("a" -> ins("b" -> Num(2))), "y" -> Num(0)))
+  }
+
+  // ---------- Addition of a field ----------
+
+  test("assigning to a new field adds it after the existing fields") {
+    val (result, mem) = run(structCreation._1 + " x.c = 13;")
+    assert(result.get == Void)
+    assert(mem == Map("x" -> ins("a" -> Num(7), "b" -> Num(11), "c" -> Num(13))))
+    assert(fieldNames(mem("x")) == List("a", "b", "c"))
+  }
+
+  test("nested records example from the assignment") {
+    val program = """
+      r = {};
+      r.course1 = {};
+      r.course1.firstExamScore = 25;
+      r.course1.secondExamScore = 35;
+      r.course1.totalScore = r.course1.firstExamScore + r.course1.secondExamScore;
+      r.course2 = r.course1;
+    """
+    val course = ins("firstExamScore" -> Num(25), "secondExamScore" -> Num(35), "totalScore" -> Num(60))
+    val (result, mem) = run(program)
+    assert(result.get == Void)
+    assert(mem == Map("r" -> ins("course1" -> course, "course2" -> course)))
+  }
+
+  test("assigning a structure shares it rather than copying it, as in JavaScript") {
+    val (result, mem) = run("a = { n: 1 }; b = a; b.n = 2; b.m = 3; a.n + a.m;")
+    assert(result.get == Num(5))
+    assert(mem("a") == ins("n" -> Num(2), "m" -> Num(3)))
+  }
+
+  // ---------- Structures in control flow ----------
+
+  test("every structure, even an empty one, counts as true") {
+    assert(run("if ({}) { 1; } else { 2; }")._1.get == Num(1))
+  }
+
+  test("linked list example from the assignment") {
+    val program = linkedList._1 + " sum = 0; curr = list; " + listSumLoop._1 + " sum;"
+    val (result, mem) = run(program)
+    assert(result.get == Num(6))
+    assert(mem("sum") == Num(6))
+    assert(mem("curr") == Num(0))
+  }
+
+  // ---------- Failures involving structures ----------
+
+  test("selecting a missing field fails with NoSuchFieldException") {
+    val failure = intercept[NoSuchFieldException](run("x = {}; x.a;")._1.get)
+    assert(failure.getMessage == "a")
+  }
+
+  test("selecting a field of a number fails") {
+    intercept[IllegalArgumentException](run("x = 1; x.a;")._1.get)
+  }
+
+  test("selecting a field of an undefined variable fails") {
+    val failure = intercept[NoSuchFieldException](run("y.a;")._1.get)
+    assert(failure.getMessage == "y")
+  }
+
+  test("assigning below a missing field fails and leaves the structure unchanged") {
+    val (result, mem) = run("x = {}; x.a.b = 1;")
+    intercept[NoSuchFieldException](result.get)
+    assert(mem == Map("x" -> ins()))
+  }
+
+  test("assigning a field of a number fails and leaves the number unchanged") {
+    val (result, mem) = run("x = 1; x.a = 2;")
+    intercept[IllegalArgumentException](result.get)
+    assert(mem == memory("x" -> 1))
+  }
+
+  test("the assignment target is evaluated before the right side, as in JavaScript") {
+    val failure = intercept[NoSuchFieldException](run("q.a = z;")._1.get)
+    assert(failure.getMessage == "q")
+  }
+
+  test("a structure cannot be used in arithmetic") {
+    intercept[IllegalArgumentException](run("x = {}; x + 1;")._1.get)
+  }
+
+  test("a structure whose field fails is not created") {
+    val (result, mem) = run("x = { a: 1, b: z };")
+    intercept[NoSuchFieldException](result.get)
+    assert(mem.isEmpty)
   }
 
   test("memory persists across programs interpreted with the same store") {
