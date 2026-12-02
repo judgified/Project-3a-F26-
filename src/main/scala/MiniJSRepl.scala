@@ -3,15 +3,31 @@ package edu.luc.cs.laufer.cs371.minijs
 import org.jline.reader.{EndOfFileException, LineReader, LineReaderBuilder, UserInterruptException}
 import org.jline.terminal.TerminalBuilder
 import org.json4s.native.JsonMethods.{pretty, render}
+import scala.util.{Failure, Success, Try}
 import behaviors.*
 import evaluator.*
+import Value.*
 
 
 object MiniJSRepl:
 
-  /** Renders the store as `Memory: Map(x -> Num(3), ...)`, sorted by name so the order does not depend on hashing. */
+  private def formatValue(value: Value, ancestors: List[Store] = Nil): String = value match
+    case Num(n) => s"Num($n)"
+    case Ins(fields) if ancestors.exists(_ eq fields) => "Ins(<cycle>)"
+    case Ins(fields) =>
+      fields.iterator
+        .map((name, fieldValue) => s"$name -> ${formatValue(fieldValue, fields :: ancestors)}")
+        .mkString("Ins(Map(", ", ", "))")
+
+  private def formatResult(result: Try[Value]): String = result match
+    case Success(value) => s"Success(${formatValue(value)})"
+    case Failure(error) => s"Failure($error)"
+
+  /** Renders the store with variables sorted by name, independent of its map implementation. */
   def memory(store: Store): String =
-    store.toList.sortBy(_._1).map((name, value) => s"$name -> $value").mkString("Memory: Map(", ", ", ")")
+    store.toList.sortBy(_._1)
+      .map((name, value) => s"$name -> ${formatValue(value)}")
+      .mkString("Memory: Map(", ", ", ")")
 
   def format(input: String): String =
     format(input, newStore())
@@ -27,7 +43,7 @@ object MiniJSRepl:
           pretty(render(toJson(statements))),
           "The unparsed statements are:",
           unparse(statements),
-          s"It evaluates to ${interpret(statements)(using store)}"
+          s"It evaluates to ${formatResult(interpret(statements)(using store))}"
         ).mkString("\n")
       case failure: MiniJSParser.NoSuccess =>
         s"Parse error at line ${failure.next.pos.line}, column ${failure.next.pos.column}: ${failure.msg}"

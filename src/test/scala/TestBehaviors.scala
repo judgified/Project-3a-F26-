@@ -246,10 +246,73 @@ class TestMiniJSRepl extends AnyFunSuite:
     assert(output.endsWith("It evaluates to Success(Num(3))\nMemory: Map()"))
   }
 
+  test("REPL formats structures in results and memory in field insertion order") {
+    val output = MiniJSRepl.format("x = { b: 2, a: 1 }; x;")
+    assert(output.endsWith(
+      "It evaluates to Success(Ins(Map(b -> Num(2), a -> Num(1))))\n" +
+        "Memory: Map(x -> Ins(Map(b -> Num(2), a -> Num(1))))"))
+  }
+
   test("REPL memory persists across inputs") {
     val store = evaluator.newStore()
     assert(MiniJSRepl.format("x = 3;", store).endsWith("It evaluates to Success(Num(0))\nMemory: Map(x -> Num(3))"))
     assert(MiniJSRepl.format("x + 1;", store).endsWith("It evaluates to Success(Num(4))\nMemory: Map(x -> Num(3))"))
+  }
+
+  test("REPL formats the nested-records example and final memory") {
+    val program = """
+      r = {};
+      r.course1 = {};
+      r.course1.firstExamScore = 25;
+      r.course1.secondExamScore = 35;
+      r.course1.totalScore = r.course1.firstExamScore + r.course1.secondExamScore;
+      r.course2 = r.course1;
+    """
+    val store = evaluator.newStore()
+    val output = MiniJSRepl.format(program, store)
+    assert(output.endsWith(
+      "It evaluates to Success(Num(0))\n" +
+        "Memory: Map(r -> Ins(Map(course1 -> Ins(Map(firstExamScore -> Num(25), " +
+        "secondExamScore -> Num(35), totalScore -> Num(60))), " +
+        "course2 -> Ins(Map(firstExamScore -> Num(25), secondExamScore -> Num(35), " +
+        "totalScore -> Num(60))))))"))
+  }
+
+  test("REPL shows linked-list memory before and after the loop and its final result") {
+    val store = evaluator.newStore()
+    val beforeLoop = MiniJSRepl.format(
+      linkedList._1 + " sum = 0; curr = list;", store)
+    val third = "Ins(Map(head -> Num(3), tail -> Num(0)))"
+    val second = s"Ins(Map(head -> Num(2), tail -> $third))"
+    val listValue = s"Ins(Map(head -> Num(1), tail -> $second))"
+    assert(beforeLoop.endsWith(
+      s"Memory: Map(curr -> $listValue, list -> $listValue, sum -> Num(0))"))
+
+    val afterLoop = MiniJSRepl.format(listSumLoop._1, store)
+    assert(afterLoop.endsWith(
+      s"Memory: Map(curr -> Num(0), list -> $listValue, sum -> Num(6))"))
+    assert(MiniJSRepl.format("sum;", store).endsWith(
+      s"It evaluates to Success(Num(6))\nMemory: Map(curr -> Num(0), list -> $listValue, sum -> Num(6))"))
+  }
+
+  test("REPL reports missing-field failures without changing memory") {
+    val store = evaluator.newStore()
+    MiniJSRepl.format("record = { present: 1 };", store)
+    val memoryBefore = MiniJSRepl.memory(store)
+    val output = MiniJSRepl.format("record.missing;", store)
+    assert(output.endsWith(
+      s"It evaluates to Failure(java.lang.NoSuchFieldException: missing)\n$memoryBefore"))
+    assert(MiniJSRepl.memory(store) == memoryBefore)
+  }
+
+  test("REPL renders self-referencing structures and accepts the next input") {
+    val store = evaluator.newStore()
+    val cycle = MiniJSRepl.format("a = {}; a.self = a; a.self;", store)
+    assert(cycle.endsWith(
+      "It evaluates to Success(Ins(Map(self -> Ins(<cycle>))))\n" +
+        "Memory: Map(a -> Ins(Map(self -> Ins(<cycle>))))"))
+    assert(MiniJSRepl.format("1 + 1;", store).endsWith(
+      "It evaluates to Success(Num(2))\nMemory: Map(a -> Ins(Map(self -> Ins(<cycle>))))"))
   }
 
   test("REPL reports runtime failures and continues with prior memory") {
