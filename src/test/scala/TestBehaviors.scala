@@ -1,5 +1,6 @@
 package edu.luc.cs.laufer.cs371.minijs
 
+import scala.collection.immutable.ListMap
 import org.json4s.JsonAST.{JInt, JValue}
 import org.json4s.native.JsonMethods.parse as parseJson
 import org.scalatest.funsuite.AnyFunSuite
@@ -73,6 +74,31 @@ class TestToJson extends AnyFunSuite:
             ] }
           } }
         ] }
+      } } ]
+    """))
+  }
+
+  test("structures become JSON objects of their fields") {
+    assert(toJson(structCreation._2) == parseJson("""
+      [ { "Assign": {
+        "left": { "Variable": "x" },
+        "right": { "Struct": { "a": { "Plus": [3, 4] }, "b": { "Plus": [5, 6] } } }
+      } } ]
+    """))
+    assert(toJson(Struct(ListMap.empty)) == parseJson("""{ "Struct": {} }"""))
+  }
+
+  test("field selections nest their record and name the field") {
+    assert(toJson(assignChainedField._2) == parseJson("""
+      [ { "Assign": {
+        "left": { "Select": {
+          "record": { "Select": {
+            "record": { "Select": { "record": { "Variable": "list" }, "field": "tail" } },
+            "field": "tail"
+          } },
+          "field": "head"
+        } },
+        "right": 4
       } } ]
     """))
   }
@@ -151,6 +177,35 @@ class TestUnparser extends AnyFunSuite:
     assert(unparse(List(Block(Nil))) == "{\n}")
     assert(unparse(List(Cond(Variable("x"), Block(Nil), Some(Block(Nil))))) == "if (x) {\n} else {\n}")
     assert(unparse(Nil) == "")
+  }
+
+  test("structures are written inline with their fields in source order") {
+    assert(unparse(structCreation._2) == "x = { a: 3 + 4, b: 5 + 6 };")
+    assert(unparse(linkedList._2) == "list = { head: 1, tail: { head: 2, tail: { head: 3, tail: 0 } } };")
+    assert(unparse(emptyStruct._2) == "r = {};")
+  }
+
+  test("field selections and field assignments use dot notation") {
+    assert(unparse(chainedSelection._2) == "list.tail.tail.head;")
+    assert(unparse(assignChainedField._2) == "list.tail.tail.head = 4;")
+    assert(unparse(negatedSelection._2) == "y = -x.a * 2;")
+    assert(unparse(courseTotal._2) ==
+      "r.course1.totalScore = r.course1.firstExamScore + r.course1.secondExamScore;")
+  }
+
+  test("an expression statement starting with a structure is parenthesized so it is not read as a block") {
+    assert(unparse(structStatement._2) == "({ a: 1 });")
+    assert(unparse(List(ExprStatement(Struct(ListMap.empty)))) == "({});")
+    assert(unparse(List(ExprStatement(Plus(Struct(ListMap.empty), Constant(1))))) == "({} + 1);")
+    assert(MiniJSParser.parse("({} + 1);").get == List(ExprStatement(Plus(Struct(ListMap.empty), Constant(1)))))
+  }
+
+  test("loops over structures are indented like other loops") {
+    assert(unparse(listSumLoop._2) ==
+      """while (curr) {
+        |  sum = sum + curr.head;
+        |  curr = curr.tail;
+        |}""".stripMargin)
   }
 
   for (input, expected) <- validPrograms do

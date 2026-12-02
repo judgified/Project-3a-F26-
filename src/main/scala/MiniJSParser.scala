@@ -1,5 +1,6 @@
 package edu.luc.cs.laufer.cs371.minijs
 
+import scala.collection.immutable.ListMap
 import scala.util.parsing.combinator.JavaTokenParsers
 import Expr.*
 import Statement.*
@@ -33,15 +34,35 @@ object MiniJSParser extends JavaTokenParsers:
   def term: Parser[Expr] =
     chainl1(factor, "*" ^^^ Times.apply | "/" ^^^ Div.apply | "%" ^^^ Mod.apply)
 
-  /** factor ::= ident | number | "+" factor | "-" factor | "(" expression ")" */
+  /** factor ::= ident { "." ident }* | number | "+" factor | "-" factor | "(" expression ")" | struct */
   def factor: Parser[Expr] =
-    ident ^^ Variable.apply
+    selection
     | number
     | "+" ~> factor
     | "-" ~> factor ^^ UMinus.apply
     | "(" ~> expression <~ ")"
+    | struct
 
-  /** statement ::= expression ";" | assignment | conditional | loop | block */
+  /** selection ::= ident { "." ident }* */
+  def selection: Parser[LValue] =
+    ident ~ rep("." ~> ident) ^^ { case root ~ fields =>
+      fields.foldLeft[LValue](new Variable(root))((record, field) => new Select(record, field))
+    }
+
+  /** struct ::= "{" "}" | "{" field { "," field }* "}" (a repeated field name keeps its last value, as in JavaScript) */
+  def struct: Parser[Expr] =
+    "{" ~> repsep(field, ",") <~ "}" ^^ (fields => Struct(ListMap.from(fields)))
+
+  /** field ::= ident ":" expression */
+  def field: Parser[(String, Expr)] =
+    ident ~ (":" ~> expression) ^^ { case name ~ value => name -> value }
+
+  /**
+   * statement ::= expression ";" | assignment | conditional | loop | block
+   *
+   * A statement starting with "{" is tried as a block first, so `{ }` is an empty block;
+   * a structure can still start an expression statement, e.g. `{ a: 1 };`.
+   */
   def statement: Parser[Statement] =
     assignment
     | conditional
@@ -49,9 +70,9 @@ object MiniJSParser extends JavaTokenParsers:
     | block
     | expression <~ ";" ^^ ExprStatement.apply
 
-  /** assignment ::= ident "=" expression ";" */
+  /** assignment ::= ident { "." ident }* "=" expression ";" */
   def assignment: Parser[Statement] =
-    ident ~ ("=" ~> expression <~ ";") ^^ { case name ~ value => Assign(Variable(name), value) }
+    selection ~ ("=" ~> expression <~ ";") ^^ { case target ~ value => Assign(target, value) }
 
   /** conditional ::= "if" "(" expression ")" block [ "else" block ] */
   def conditional: Parser[Statement] =

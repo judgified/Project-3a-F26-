@@ -1,5 +1,6 @@
 package edu.luc.cs.laufer.cs371.minijs
 
+import scala.collection.immutable.ListMap
 import org.scalatest.funsuite.AnyFunSuite
 import TestFixtures.*
 import Expr.*
@@ -68,6 +69,28 @@ class TestMiniJSParser extends AnyFunSuite:
     assert(MiniJSParser.parse("if (x) {} else {}").get ==
       List(Cond(Variable("x"), Block(Nil), Some(Block(Nil)))))
     assert(MiniJSParser.parse("while (x) {}").get == List(Loop(Variable("x"), Block(Nil))))
+  }
+
+  test("a statement starting with braces is a block unless its contents are fields") {
+    assert(MiniJSParser.parse("{ }").get == List(Block(Nil)))
+    assert(MiniJSParser.parse("{ x = 1; }").get == List(Block(List(Assign(Variable("x"), Constant(1))))))
+    assert(MiniJSParser.parse("{ a: 1 };").get == List(ExprStatement(Struct(ListMap("a" -> Constant(1))))))
+  }
+
+  test("a repeated field name keeps its last value, as in JavaScript") {
+    val parsed = MiniJSParser.parse("x = { a: 1, b: 2, a: 3 };").get
+    assert(parsed == List(Assign(Variable("x"), Struct(ListMap("a" -> Constant(3), "b" -> Constant(2))))))
+    assert(behaviors.unparse(parsed) == "x = { a: 3, b: 2 };")
+  }
+
+  test("whitespace is allowed around field selectors") {
+    assert(MiniJSParser.parse("x . a = y . b;").get ==
+      List(Assign(Select(Variable("x"), "a"), Select(Variable("y"), "b"))))
+  }
+
+  test("structures can be nested inside expressions and conditions") {
+    assert(parseExpr("{ a: 1 }").get == Struct(ListMap("a" -> Constant(1))))
+    assert(MiniJSParser.parse("if ({}) { }").get == List(Cond(Struct(ListMap.empty), Block(Nil), None)))
   }
 
   for (input, expected) <- validPrograms do

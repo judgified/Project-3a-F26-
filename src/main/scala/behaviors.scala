@@ -22,6 +22,8 @@ object behaviors:
     case Times(l, r) => binary("Times", l, r)
     case Div(l, r)   => binary("Div", l, r)
     case Mod(l, r)   => binary("Mod", l, r)
+    case Struct(fs)  => node("Struct", JObject(fs.toList.map((name, value) => name -> toJson(value))))
+    case Select(r, f) => node("Select", JObject("record" -> toJson(r), "field" -> JString(f)))
 
   def toJson(s: Statement): JValue = s match
     case ExprStatement(e) => node("ExprStatement", toJson(e))
@@ -42,6 +44,7 @@ object behaviors:
     case Times(_, _) | Div(_, _) | Mod(_, _) => 2
     case UMinus(_)                           => 3
     case Constant(_) | Variable(_)           => 4
+    case Struct(_) | Select(_, _)            => 4
 
   private def operand(e: Expr, minPrecedence: Int): String =
     if precedence(e) < minPrecedence then s"(${unparse(e)})" else unparse(e)
@@ -59,6 +62,14 @@ object behaviors:
     case Times(l, r) => infix(l, "*", r, 2)
     case Div(l, r)   => infix(l, "/", r, 2)
     case Mod(l, r)   => infix(l, "%", r, 2)
+    case Struct(fs) if fs.isEmpty => "{}"
+    case Struct(fs)  => fs.map((name, value) => s"$name: ${unparse(value)}").mkString("{ ", ", ", " }")
+    case Select(r, f) => s"${operand(r, precedence(e))}.$f"
+
+  /** A statement starting with "{" would be read back as a block, so such an expression is parenthesized. */
+  private def unparseExprStatement(e: Expr): String =
+    val text = unparse(e)
+    if text.startsWith("{") then s"($text);" else s"$text;"
 
   private def indent(depth: Int): String = "  " * depth
 
@@ -67,7 +78,7 @@ object behaviors:
     ("{" :: b.statements.map(s => unparse(s, depth + 1)) ::: List(indent(depth) + "}")).mkString("\n")
 
   def unparse(s: Statement, depth: Int): String = indent(depth) + (s match
-    case ExprStatement(e)    => unparse(e) + ";"
+    case ExprStatement(e)    => unparseExprStatement(e)
     case Assign(l, r)        => s"${unparse(l)} = ${unparse(r)};"
     case Cond(g, t, None)    => s"if (${unparse(g)}) ${unparseBlock(t, depth)}"
     case Cond(g, t, Some(e)) => s"if (${unparse(g)}) ${unparseBlock(t, depth)} else ${unparseBlock(e, depth)}"

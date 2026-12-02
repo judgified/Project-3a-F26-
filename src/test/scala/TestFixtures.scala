@@ -1,5 +1,7 @@
 package edu.luc.cs.laufer.cs371.minijs
 
+import scala.collection.immutable.ListMap
+
 object TestFixtures:
 
   import Expr.*
@@ -146,6 +148,72 @@ object TestFixtures:
     )
   )
 
+  val structCreation = "x = { a: 3 + 4, b: 5 + 6 };" -> List(
+    Assign(Variable("x"), Struct(ListMap(
+      "a" -> Plus(Constant(3), Constant(4)),
+      "b" -> Plus(Constant(5), Constant(6))
+    )))
+  )
+
+  val linkedList = "list = { head: 1, tail: { head: 2, tail: { head: 3, tail: 0 } } };" -> List(
+    Assign(Variable("list"), Struct(ListMap(
+      "head" -> Constant(1),
+      "tail" -> Struct(ListMap(
+        "head" -> Constant(2),
+        "tail" -> Struct(ListMap("head" -> Constant(3), "tail" -> Constant(0)))
+      ))
+    )))
+  )
+
+  val emptyStruct = "r = {};" -> List(
+    Assign(Variable("r"), Struct(ListMap.empty))
+  )
+
+  val structStatement = "{ a: 1 };" -> List(
+    ExprStatement(Struct(ListMap("a" -> Constant(1))))
+  )
+
+  val fieldSelection = "x.a;" -> List(
+    ExprStatement(Select(Variable("x"), "a"))
+  )
+
+  val chainedSelection = "list.tail.tail.head;" -> List(
+    ExprStatement(Select(Select(Select(Variable("list"), "tail"), "tail"), "head"))
+  )
+
+  val assignExistingField = "x.a = 9;" -> List(
+    Assign(Select(Variable("x"), "a"), Constant(9))
+  )
+
+  val addField = "x.c = 13;" -> List(
+    Assign(Select(Variable("x"), "c"), Constant(13))
+  )
+
+  val assignChainedField = "list.tail.tail.head = 4;" -> List(
+    Assign(Select(Select(Select(Variable("list"), "tail"), "tail"), "head"), Constant(4))
+  )
+
+  val courseTotal = "r.course1.totalScore = r.course1.firstExamScore + r.course1.secondExamScore;" -> List(
+    Assign(
+      Select(Select(Variable("r"), "course1"), "totalScore"),
+      Plus(
+        Select(Select(Variable("r"), "course1"), "firstExamScore"),
+        Select(Select(Variable("r"), "course1"), "secondExamScore")
+      )
+    )
+  )
+
+  val listSumLoop = "while (curr) { sum = sum + curr.head ; curr = curr.tail ; }" -> List(
+    Loop(Variable("curr"), Block(List(
+      Assign(Variable("sum"), Plus(Variable("sum"), Select(Variable("curr"), "head"))),
+      Assign(Variable("curr"), Select(Variable("curr"), "tail"))
+    )))
+  )
+
+  val negatedSelection = "y = -x.a * 2;" -> List(
+    Assign(Variable("y"), Times(UMinus(Select(Variable("x"), "a")), Constant(2)))
+  )
+
   val validPrograms = List(
     simpleAssign,
     twoAssigns,
@@ -159,7 +227,19 @@ object TestFixtures:
     whileLoopTightSpacing,
     leftAssociative,
     loopThenAssign,
-    nested
+    nested,
+    structCreation,
+    linkedList,
+    emptyStruct,
+    structStatement,
+    fieldSelection,
+    chainedSelection,
+    assignExistingField,
+    addField,
+    assignChainedField,
+    courseTotal,
+    listSumLoop,
+    negatedSelection
   )
 
   val invalidPrograms = List(
@@ -196,7 +276,27 @@ object TestFixtures:
     "else = 3;",
     "x = if;",
     "while;",
-    "x = 99999999999;"
+    "x = 99999999999;",
+    "x = { a: 1, };",
+    "x = { a 1 };",
+    "x = { a: 1 b: 2 };",
+    "x = { : 1 };",
+    "x = { 1: 2 };",
+    "x = { a: 1 ;",
+    "x = { a: { b: 1 };",
+    "x = { a: 1 }",
+    "x = { a: 1 }.a;",
+    "x. = 3;",
+    "x.1 = 3;",
+    ".a = 3;",
+    "x.a.;",
+    "x.a",
+    "3.a;",
+    "(x).a = 1;",
+    "x.a + 1 = 2;",
+    "x.if = 1;",
+    "x = { while: 1 };",
+    "x.a = ;"
   )
 
 end TestFixtures
